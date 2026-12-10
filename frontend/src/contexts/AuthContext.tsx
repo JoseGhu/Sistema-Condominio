@@ -1,52 +1,37 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import api from '../services/api';
+import { apiError } from '../services/apiError';
+import type { Usuario } from '../types';
+import { AuthContext } from './useAuth';
 
-interface Usuario {
-  id: number;
-  nome: string;
-  email: string;
-  papel: string;
-}
-
-interface AuthContextType {
-  user: Usuario | null;
-  token: string | null;
-  login: (email: string, senha: string) => Promise<void>;
-  logout: () => void;
-  loading: boolean;
-}
-
-const AuthContext = createContext<AuthContextType | undefined>(undefined);
-
-export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<Usuario | null>(null);
-  const [token, setToken] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [token, setToken] = useState(() => localStorage.getItem('token'));
+  const [loading, setLoading] = useState(Boolean(token));
 
   useEffect(() => {
-    const storedToken = localStorage.getItem('token');
-    const storedUser = localStorage.getItem('user');
-
-    if (storedToken && storedUser) {
-      setToken(storedToken);
-      setUser(JSON.parse(storedUser));
-    }
-
-    setLoading(false);
+    if (!localStorage.getItem('token')) return;
+    const controller = new AbortController();
+    api.get<Usuario>('/auth/profile', { signal: controller.signal })
+      .then(response => setUser(response.data))
+      .catch(() => {
+        if (!controller.signal.aborted) setUser(null);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
   }, []);
 
   const login = async (email: string, senha: string) => {
     try {
-      const response = await api.post('/auth/login', { email, senha });
-      const { token: newToken, user: newUser } = response.data;
-
-      localStorage.setItem('token', newToken);
-      localStorage.setItem('user', JSON.stringify(newUser));
-
-      setToken(newToken);
-      setUser(newUser);
-    } catch (error: any) {
-      throw new Error(error.response?.data?.error || 'Erro ao fazer login');
+      const { data } = await api.post<{ token: string; user: Usuario }>('/auth/login', { email, senha });
+      localStorage.setItem('token', data.token);
+      localStorage.removeItem('user');
+      setToken(data.token);
+      setUser(data.user);
+    } catch (error) {
+      throw new Error(apiError(error, 'Não foi possível fazer login.'));
     }
   };
 
@@ -62,12 +47,4 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       {children}
     </AuthContext.Provider>
   );
-};
-
-export const useAuth = () => {
-  const context = useContext(AuthContext);
-  if (!context) {
-    throw new Error('useAuth deve ser usado dentro de AuthProvider');
-  }
-  return context;
-};
+}

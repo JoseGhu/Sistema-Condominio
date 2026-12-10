@@ -1,4 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import { isAxiosError } from 'axios';
+import { apiError } from '../../services/apiError';
+import React, { useCallback, useEffect, useState } from 'react';
 import Layout from '../../components/Layout/Layout';
 import Modal from '../../components/Common/Modal';
 import UsuarioForm from './UsuarioForm';
@@ -11,7 +13,7 @@ import {
 } from 'lucide-react';
 import api from '../../services/api';
 import type { UsuarioSistema, PaginationData } from '../../types';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import './UsuariosList.css';
 
 const UsuariosList: React.FC = () => {
@@ -29,35 +31,45 @@ const UsuariosList: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingUsuario, setEditingUsuario] = useState<UsuarioSistema | null>(null);
 
-  useEffect(() => {
-    loadUsuarios();
-  }, [pagination.page, statusFilter, papelFilter]);
-
-  const loadUsuarios = async () => {
+  const { page, limit } = pagination;
+  const loadUsuarios = useCallback(async (signal?: AbortSignal) => {
     try {
       setLoading(true);
       const response = await api.get('/usuarios', {
+        signal,
         params: {
-          page: pagination.page,
-          limit: pagination.limit,
+          page,
+          limit,
           status: statusFilter || undefined,
           papel: papelFilter || undefined,
         },
       });
 
+      if (signal?.aborted) return;
+      if (page > Math.max(1, response.data.pagination.totalPages)) {
+        setPagination(previous => ({ ...previous, page: Math.max(1, response.data.pagination.totalPages) }));
+        return;
+      }
       setUsuarios(response.data.usuarios);
       setPagination(response.data.pagination);
-    } catch (error: any) {
+    } catch (error) {
+      if (signal?.aborted) return;
       console.error('Erro ao carregar usuários:', error);
-      if (error.response?.status === 403) {
+      if (isAxiosError(error) && error.response?.status === 403) {
         alert('Você não tem permissão para acessar esta página');
       } else {
         alert('Erro ao carregar usuários');
       }
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  };
+  }, [page, limit, statusFilter, papelFilter]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadUsuarios(controller.signal);
+    return () => controller.abort();
+  }, [loadUsuarios]);
 
   const handleDelete = async (id: number) => {
     if (!window.confirm('Tem certeza que deseja excluir este usuário?')) {
@@ -68,9 +80,9 @@ const UsuariosList: React.FC = () => {
       await api.delete(`/usuarios/${id}`);
       alert('Usuário excluído com sucesso!');
       loadUsuarios();
-    } catch (error: any) {
+    } catch (error) {
       console.error('Erro ao excluir usuário:', error);
-      alert(error.response?.data?.error || 'Erro ao excluir usuário');
+      alert(apiError(error, 'Erro ao excluir usuário'));
     }
   };
 
@@ -90,8 +102,9 @@ const UsuariosList: React.FC = () => {
   };
 
   const getPapelLabel = (papel: string) => {
-    const papeis: any = {
+    const papeis: Record<string, string> = {
       administrador: 'Administrador',
+      morador: 'Morador',
       porteiro: 'Porteiro',
       sindico: 'Síndico',
     };
@@ -99,7 +112,7 @@ const UsuariosList: React.FC = () => {
   };
 
   const getPapelBadge = (papel: string) => {
-    const classes: any = {
+    const classes: Record<string, string> = {
       administrador: 'badge-danger',
       porteiro: 'badge-info',
       sindico: 'badge-warning',
@@ -159,7 +172,8 @@ const UsuariosList: React.FC = () => {
             <option value="">Todos os papéis</option>
             <option value="administrador">Administrador</option>
             <option value="porteiro">Porteiro</option>
-            <option value="sindico">Síndico</option>
+            <option value="sindico">Gestor / Síndico</option>
+            <option value="morador">Morador</option>
           </select>
 
           <select

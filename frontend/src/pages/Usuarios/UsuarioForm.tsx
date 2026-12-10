@@ -1,3 +1,4 @@
+import { apiError } from '../../services/apiError';
 import React, { useState, useEffect } from 'react';
 import api from '../../services/api';
 import type { UsuarioSistema } from '../../types';
@@ -23,7 +24,7 @@ const UsuarioForm: React.FC<UsuarioFormProps> = ({
     status: 'ativo',
   });
   const [loading, setLoading] = useState(false);
-  const [errors, setErrors] = useState<any>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
@@ -53,7 +54,7 @@ const UsuarioForm: React.FC<UsuarioFormProps> = ({
   };
 
   const validate = () => {
-    const newErrors: any = {};
+    const newErrors: Record<string, string> = {};
 
     if (!formData.nome.trim()) {
       newErrors.nome = 'Nome é obrigatório';
@@ -69,8 +70,8 @@ const UsuarioForm: React.FC<UsuarioFormProps> = ({
     if (!usuario) {
       if (!formData.senha) {
         newErrors.senha = 'Senha é obrigatória';
-      } else if (formData.senha.length < 6) {
-        newErrors.senha = 'A senha deve ter no mínimo 6 caracteres';
+      } else if (formData.senha.length < 12) {
+        newErrors.senha = 'A senha deve ter no mínimo 12 caracteres';
       }
 
       if (formData.senha !== formData.confirmarSenha) {
@@ -79,8 +80,8 @@ const UsuarioForm: React.FC<UsuarioFormProps> = ({
     } else {
       // Se editando e preencheu senha, validar
       if (formData.senha) {
-        if (formData.senha.length < 6) {
-          newErrors.senha = 'A senha deve ter no mínimo 6 caracteres';
+        if (formData.senha.length < 12) {
+          newErrors.senha = 'A senha deve ter no mínimo 12 caracteres';
         }
         if (formData.senha !== formData.confirmarSenha) {
           newErrors.confirmarSenha = 'As senhas não coincidem';
@@ -102,7 +103,7 @@ const UsuarioForm: React.FC<UsuarioFormProps> = ({
     setLoading(true);
 
     try {
-      const dataToSend: any = {
+      const dataToSend: { nome: string; email: string; papel: string; status: string; senha?: string } = {
         nome: formData.nome,
         email: formData.email,
         papel: formData.papel,
@@ -123,9 +124,9 @@ const UsuarioForm: React.FC<UsuarioFormProps> = ({
       }
 
       onSuccess();
-    } catch (error: any) {
+    } catch (error) {
       console.error('Erro ao salvar usuário:', error);
-      alert(error.response?.data?.error || 'Erro ao salvar usuário');
+      alert(apiError(error, 'Erro ao salvar usuário'));
     } finally {
       setLoading(false);
     }
@@ -258,9 +259,11 @@ const UsuarioForm: React.FC<UsuarioFormProps> = ({
             onChange={handleChange}
             disabled={loading}
           >
+            {usuario?.papel === 'morador' ? <option value="morador">Morador</option> : <>
             <option value="porteiro">Porteiro</option>
             <option value="sindico">Síndico</option>
             <option value="administrador">Administrador</option>
+            </>}
           </select>
           <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', marginTop: '0.25rem' }}>
             {formData.papel === 'administrador' && 'Acesso total ao sistema'}

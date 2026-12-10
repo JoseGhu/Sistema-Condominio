@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Building2, Mail, Lock, AlertCircle } from 'lucide-react';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import './Login.css';
 
 const Login: React.FC = () => {
@@ -21,8 +21,8 @@ const Login: React.FC = () => {
     try {
       await login(email, senha);
       navigate('/dashboard');
-    } catch (err: any) {
-      setError(err.message || 'Erro ao fazer login');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao fazer login');
     } finally {
       setLoading(false);
     }
@@ -83,15 +83,6 @@ const Login: React.FC = () => {
             {loading ? 'Entrando...' : 'Entrar'}
           </button>
         </form>
-
-        <div className="login-footer">
-          <p>Usuários de teste:</p>
-          <ul>
-            <li>admin@condominio.com / admin123</li>
-            <li>porteiro@condominio.com / porteiro123</li>
-            <li>sindico@condominio.com / sindico123</li>
-          </ul>
-        </div>
       </div>
     </div>
   );

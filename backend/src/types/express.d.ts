@@ -4,7 +4,8 @@ export interface Usuario extends RowDataPacket {
   id: number;
   nome: string;
   email: string;
-  papel: 'administrador' | 'porteiro' | 'sindico';
+  papel: 'administrador' | 'porteiro' | 'sindico' | 'morador';
+  morador_id?: number;
   status: 'ativo' | 'inativo';
 }
 

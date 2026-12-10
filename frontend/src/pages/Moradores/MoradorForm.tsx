@@ -1,3 +1,4 @@
+import { apiError } from '../../services/apiError';
 import React, { useState, useEffect } from 'react';
 import api from '../../services/api';
 import type { Morador, Apartamento, Bloco } from '../../types';
@@ -26,8 +27,11 @@ const MoradorForm: React.FC<MoradorFormProps> = ({
   const [blocos, setBlocos] = useState<Bloco[]>([]);
   const [apartamentos, setApartamentos] = useState<Apartamento[]>([]);
   const [selectedBloco, setSelectedBloco] = useState('');
+  const [foto, setFoto] = useState<File | null>();
   const [loading, setLoading] = useState(false);
-  const [errors, setErrors] = useState<any>({});
+  const [loadingApartamentos, setLoadingApartamentos] = useState(false);
+  const [erroApartamentos, setErroApartamentos] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     loadBlocos();
@@ -39,11 +43,11 @@ const MoradorForm: React.FC<MoradorFormProps> = ({
         email: morador.email || '',
         apartamento_id: morador.apartamento_id?.toString() || '',
         status: morador.status,
-        data_entrada: morador.data_entrada || '',
+        data_entrada: morador.data_entrada?.slice(0, 10) || '',
       });
       if (morador.bloco_id) {
         setSelectedBloco(morador.bloco_id.toString());
-        loadApartamentos(morador.bloco_id.toString());
+
       }
     }
   }, [morador]);
@@ -57,25 +61,29 @@ const MoradorForm: React.FC<MoradorFormProps> = ({
     }
   };
 
-  const loadApartamentos = async (blocoId: string) => {
-    try {
-      const response = await api.get('/apartamentos', {
-        params: { bloco_id: blocoId, limit: 100 },
+  useEffect(() => {
+    if (!selectedBloco) return;
+    const controller = new AbortController();
+    setLoadingApartamentos(true);
+    setErroApartamentos(false);
+    api.get<{ apartamentos: Apartamento[] }>(`/blocos/${selectedBloco}`, {
+      signal: controller.signal,
+    }).then(response => setApartamentos(response.data.apartamentos))
+      .catch(() => {
+        if (!controller.signal.aborted) setErroApartamentos(true);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingApartamentos(false);
       });
-      setApartamentos(response.data.apartamentos);
-    } catch (error) {
-      console.error('Erro ao carregar apartamentos:', error);
-    }
-  };
+    return () => controller.abort();
+  }, [selectedBloco]);
 
   const handleBlocoChange = (blocoId: string) => {
     setSelectedBloco(blocoId);
-    setFormData({ ...formData, apartamento_id: '' });
-    if (blocoId) {
-      loadApartamentos(blocoId);
-    } else {
-      setApartamentos([]);
-    }
+    setApartamentos([]);
+    setErroApartamentos(false);
+    setLoadingApartamentos(Boolean(blocoId));
+    setFormData(previous => ({ ...previous, apartamento_id: '' }));
   };
 
   const handleChange = (
@@ -92,7 +100,7 @@ const MoradorForm: React.FC<MoradorFormProps> = ({
   };
 
   const validate = () => {
-    const newErrors: any = {};
+    const newErrors: Record<string, string> = {};
 
     if (!formData.nome.trim()) {
       newErrors.nome = 'Nome é obrigatório';
@@ -115,11 +123,24 @@ const MoradorForm: React.FC<MoradorFormProps> = ({
       return;
     }
 
+    if (foto && (foto.type !== 'image/jpeg' || foto.size > 1024 * 1024)) {
+      setErrors(previous => ({ ...previous, foto: 'Selecione um JPEG de até 1 MB.' }));
+      return;
+    }
     setLoading(true);
 
     try {
+      const fotoBase64 = foto
+        ? await new Promise<string>((resolve, reject) => {
+            const leitor = new FileReader();
+            leitor.onerror = () => reject(new Error('Não foi possível abrir a foto.'));
+            leitor.onload = () => resolve(String(leitor.result).split(',')[1]);
+            leitor.readAsDataURL(foto);
+          })
+        : foto;
       const dataToSend = {
         ...formData,
+        foto: fotoBase64,
         apartamento_id: formData.apartamento_id || null,
         cpf: formData.cpf.replace(/\D/g, ''),
         telefone: formData.telefone.replace(/\D/g, ''),
@@ -134,9 +155,9 @@ const MoradorForm: React.FC<MoradorFormProps> = ({
       }
 
       onSuccess();
-    } catch (error: any) {
+    } catch (error) {
       console.error('Erro ao salvar morador:', error);
-      alert(error.response?.data?.error || 'Erro ao salvar morador');
+      alert(apiError(error, 'Erro ao salvar morador'));
     } finally {
       setLoading(false);
     }
@@ -161,6 +182,24 @@ const MoradorForm: React.FC<MoradorFormProps> = ({
 
   return (
     <form onSubmit={handleSubmit} className="morador-form">
+      <div className="form-group">
+        <label className="label" htmlFor="foto-morador">Foto do morador (JPEG de até 1 MB)</label>
+        <input className="input" id="foto-morador" type="file" accept="image/jpeg" disabled={loading}
+          onChange={event => {
+            setFoto(event.target.files?.[0]);
+            setErrors(previous => ({ ...previous, foto: '' }));
+          }} />
+        {Boolean(morador?.tem_foto) && <label>
+          <input type="checkbox" checked={foto === null} disabled={loading}
+            onChange={event => {
+              setFoto(event.target.checked ? null : undefined);
+              const campo = document.getElementById('foto-morador') as HTMLInputElement;
+              campo.value = '';
+              setErrors(previous => ({ ...previous, foto: '' }));
+            }} /> Remover foto atual
+        </label>}
+        {errors.foto && <p role="alert">{errors.foto}</p>}
+      </div>
       <div className="form-row">
         <div className="form-group">
           <label htmlFor="nome" className="label">
@@ -268,15 +307,17 @@ const MoradorForm: React.FC<MoradorFormProps> = ({
             className="input"
             value={formData.apartamento_id}
             onChange={handleChange}
-            disabled={loading || !selectedBloco}
+            disabled={loading || !selectedBloco || loadingApartamentos || erroApartamentos}
           >
-            <option value="">Selecione um apartamento</option>
+            <option value="">{loadingApartamentos ? 'Carregando apartamentos…' : 'Selecione um apartamento'}</option>
             {apartamentos.map((apt) => (
               <option key={apt.id} value={apt.id}>
                 Apt {apt.numero} - {apt.tipo.replace('_', ' ')}
               </option>
             ))}
           </select>
+          {erroApartamentos && <p role="alert">Não foi possível carregar os apartamentos do bloco.</p>}
+
         </div>
       </div>
 
@@ -323,7 +364,7 @@ const MoradorForm: React.FC<MoradorFormProps> = ({
         >
           Cancelar
         </button>
-        <button type="submit" className="btn btn-primary" disabled={loading}>
+        <button type="submit" className="btn btn-primary" disabled={loading || loadingApartamentos || erroApartamentos}>
           {loading ? 'Salvando...' : morador ? 'Atualizar' : 'Cadastrar'}
         </button>
       </div>

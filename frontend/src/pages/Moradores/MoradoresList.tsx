@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import { useAuth } from '../../contexts/useAuth';
+import React, { useCallback, useEffect, useState } from 'react';
 import Layout from '../../components/Layout/Layout';
 import Modal from '../../components/Common/Modal';
 import MoradorForm from './MoradorForm';
+import { CriarAcesso, FotoMorador } from './MoradorExtras';
 import {
   Plus,
   Search,
@@ -15,6 +17,12 @@ import type { Morador, PaginationData } from '../../types';
 import './MoradoresList.css';
 
 const MoradoresList: React.FC = () => {
+  const { user } = useAuth();
+  const canDelete = user?.papel === 'administrador';
+  const canEdit = canDelete;
+  const [foto, setFoto] = useState<Morador>();
+  const [acesso, setAcesso] = useState<Morador>();
+  const [avisoAcesso, setAvisoAcesso] = useState('');
   const [moradores, setMoradores] = useState<Morador[]>([]);
   const [pagination, setPagination] = useState<PaginationData>({
     page: 1,
@@ -24,40 +32,56 @@ const MoradoresList: React.FC = () => {
   });
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+  const [busca, setBusca] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingMorador, setEditingMorador] = useState<Morador | null>(null);
 
-  useEffect(() => {
-    loadMoradores();
-  }, [pagination.page, statusFilter]);
-
-  const loadMoradores = async () => {
+  const { page, limit } = pagination;
+  const loadMoradores = useCallback(async (signal?: AbortSignal) => {
     try {
       setLoading(true);
       const response = await api.get('/moradores', {
+        signal,
         params: {
-          page: pagination.page,
-          limit: pagination.limit,
+          page,
+          limit,
           status: statusFilter || undefined,
-          busca: searchTerm || undefined,
+          busca: busca || undefined,
         },
       });
 
+      if (signal?.aborted) return;
+      if (page > Math.max(1, response.data.pagination.totalPages)) {
+        setPagination(previous => ({ ...previous, page: Math.max(1, response.data.pagination.totalPages) }));
+        return;
+      }
       setMoradores(response.data.moradores);
       setPagination(response.data.pagination);
     } catch (error) {
+      if (signal?.aborted) return;
       console.error('Erro ao carregar moradores:', error);
       alert('Erro ao carregar moradores');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  };
+  }, [page, limit, statusFilter, busca]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadMoradores(controller.signal);
+    return () => controller.abort();
+  }, [loadMoradores]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    setPagination({ ...pagination, page: 1 });
-    loadMoradores();
+    const nextBusca = searchTerm.trim();
+    if (pagination.page === 1 && busca === nextBusca) {
+      void loadMoradores();
+      return;
+    }
+    setPagination(previous => ({ ...previous, page: 1 }));
+    setBusca(nextBusca);
   };
 
   const handleDelete = async (id: number) => {
@@ -101,7 +125,7 @@ const MoradoresList: React.FC = () => {
 
   return (
     <Layout title="Moradores" subtitle="Gerenciar moradores do condomínio">
-      <div className="page-header">
+      {canEdit && (<div className="page-header">
         <button
           className="btn btn-primary"
           onClick={() => setIsModalOpen(true)}
@@ -109,7 +133,7 @@ const MoradoresList: React.FC = () => {
           <Plus size={20} />
           Novo Morador
         </button>
-      </div>
+      </div>)}
 
       <div className="card">
         <div className="filters-bar">
@@ -119,7 +143,7 @@ const MoradoresList: React.FC = () => {
               <input
                 type="text"
                 className="input search-input"
-                placeholder="Buscar por nome, CPF ou email..."
+                placeholder="Nome, CPF, apartamento ou bloco"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
@@ -132,7 +156,10 @@ const MoradoresList: React.FC = () => {
           <select
             className="input filter-select"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPagination(previous => ({ ...previous, page: 1 }));
+            }}
           >
             <option value="">Todos os status</option>
             <option value="ativo">Ativos</option>
@@ -158,13 +185,16 @@ const MoradoresList: React.FC = () => {
                     <th>Email</th>
                     <th>Apartamento</th>
                     <th>Status</th>
-                    <th>Ações</th>
+                    {canEdit && <th>Ações</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {moradores.map((morador) => (
                     <tr key={morador.id}>
-                      <td className="font-medium">{morador.nome}</td>
+                      <td className="font-medium">
+                        {morador.nome}
+                        {Boolean(morador.tem_foto) && <button className="btn btn-outline" onClick={() => setFoto(morador)}>Ver foto</button>}
+                      </td>
                       <td>{formatCPF(morador.cpf)}</td>
                       <td>{formatPhone(morador.telefone || '')}</td>
                       <td>{morador.email || '-'}</td>
@@ -184,24 +214,26 @@ const MoradoresList: React.FC = () => {
                           {morador.status}
                         </span>
                       </td>
-                      <td>
+                      {canEdit && <td>
                         <div className="action-buttons">
-                          <button
+                          {morador.status === 'ativo' && <button className="btn btn-outline"
+                            onClick={() => { setAvisoAcesso(''); setAcesso(morador); }}>Criar acesso</button>}
+                          {canEdit && <button
                             className="btn-icon-sm btn-edit"
                             onClick={() => handleEdit(morador)}
                             title="Editar"
                           >
                             <Edit size={16} />
-                          </button>
-                          <button
+                          </button>}
+                          {canDelete && <button
                             className="btn-icon-sm btn-delete"
                             onClick={() => handleDelete(morador.id)}
                             title="Excluir"
                           >
                             <Trash2 size={16} />
-                          </button>
+                          </button>}
                         </div>
-                      </td>
+                      </td>}
                     </tr>
                   ))}
                 </tbody>
@@ -256,6 +288,16 @@ const MoradoresList: React.FC = () => {
           onCancel={handleCloseModal}
         />
       </Modal>
+      {avisoAcesso && <p role="status">{avisoAcesso}</p>}
+      {foto && <Modal title={foto.nome} isOpen onClose={() => setFoto(undefined)}>
+        <FotoMorador morador={foto} />
+      </Modal>}
+      {acesso && <Modal title={`Acesso de ${acesso.nome}`} isOpen onClose={() => setAcesso(undefined)}>
+        <CriarAcesso morador={acesso} onSuccess={() => {
+          setAvisoAcesso(`Acesso criado para ${acesso.nome}.`);
+          setAcesso(undefined);
+        }} />
+      </Modal>}
     </Layout>
   );
 };

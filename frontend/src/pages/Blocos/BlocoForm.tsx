@@ -1,3 +1,4 @@
+import { apiError } from '../../services/apiError';
 import React, { useState, useEffect } from 'react';
 import api from '../../services/api';
 import type { Bloco } from '../../types';
@@ -54,9 +55,9 @@ const BlocoForm: React.FC<BlocoFormProps> = ({ bloco, onSuccess, onCancel }) => 
       }
 
       onSuccess();
-    } catch (error: any) {
+    } catch (error) {
       console.error('Erro ao salvar bloco:', error);
-      alert(error.response?.data?.error || 'Erro ao salvar bloco');
+      alert(apiError(error, 'Erro ao salvar bloco'));
     } finally {
       setLoading(false);
     }

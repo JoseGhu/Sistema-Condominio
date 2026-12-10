@@ -1,3 +1,5 @@
+import { useAuth } from '../../contexts/useAuth';
+import { apiError } from '../../services/apiError';
 import React, { useEffect, useState } from 'react';
 import Layout from '../../components/Layout/Layout';
 import Modal from '../../components/Common/Modal';
@@ -7,6 +9,9 @@ import api from '../../services/api';
 import type { Bloco } from '../../types';
 
 const BlocosList: React.FC = () => {
+  const { user } = useAuth();
+  const canDelete = user?.papel === 'administrador';
+  const canEdit = canDelete || user?.papel === 'sindico';
   const [blocos, setBlocos] = useState<Bloco[]>([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -38,9 +43,9 @@ const BlocosList: React.FC = () => {
       await api.delete(`/blocos/${id}`);
       alert('Bloco excluído com sucesso!');
       loadBlocos();
-    } catch (error: any) {
+    } catch (error) {
       console.error('Erro ao excluir bloco:', error);
-      alert(error.response?.data?.error || 'Erro ao excluir bloco');
+      alert(apiError(error, 'Erro ao excluir bloco'));
     }
   };
 
@@ -61,7 +66,7 @@ const BlocosList: React.FC = () => {
 
   return (
     <Layout title="Blocos" subtitle="Gerenciar blocos do condomínio">
-      <div className="page-header">
+      {canEdit && (<div className="page-header">
         <button
           className="btn btn-primary"
           onClick={() => setIsModalOpen(true)}
@@ -69,7 +74,7 @@ const BlocosList: React.FC = () => {
           <Plus size={20} />
           Novo Bloco
         </button>
-      </div>
+      </div>)}
 
       {loading ? (
         <div className="loading">Carregando...</div>
@@ -109,20 +114,20 @@ const BlocosList: React.FC = () => {
                   </div>
                 </div>
                 <div className="action-buttons">
-                  <button
+                  {canEdit && <button
                     className="btn-icon-sm btn-edit"
                     onClick={() => handleEdit(bloco)}
                     title="Editar"
                   >
                     <Edit size={16} />
-                  </button>
-                  <button
+                  </button>}
+                  {canDelete && <button
                     className="btn-icon-sm btn-delete"
                     onClick={() => handleDelete(bloco.id)}
                     title="Excluir"
                   >
                     <Trash2 size={16} />
-                  </button>
+                  </button>}
                 </div>
               </div>
 
