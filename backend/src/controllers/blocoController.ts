@@ -1,3 +1,4 @@
+import { statusApartamento } from '../services/ocupacao';
 import { Request, Response } from 'express';
 import { pool } from '../config/database';
 import { ResultSetHeader, RowDataPacket } from 'mysql2';
@@ -7,8 +8,8 @@ export const listarBlocos = async (req: Request, res: Response) => {
     const [blocos] = await pool.execute<RowDataPacket[]>(
       `SELECT b.*, 
               COUNT(DISTINCT a.id) as total_apartamentos,
-              COUNT(DISTINCT CASE WHEN a.status = 'ocupado' THEN a.id END) as apartamentos_ocupados,
-              COUNT(DISTINCT CASE WHEN a.status = 'livre' THEN a.id END) as apartamentos_livres
+              COUNT(DISTINCT CASE WHEN (${statusApartamento}) = 'ocupado' THEN a.id END) as apartamentos_ocupados,
+              COUNT(DISTINCT CASE WHEN (${statusApartamento}) = 'livre' THEN a.id END) as apartamentos_livres
        FROM blocos b
        LEFT JOIN apartamentos a ON a.bloco_id = b.id
        GROUP BY b.id
@@ -17,7 +18,7 @@ export const listarBlocos = async (req: Request, res: Response) => {
 
     res.json(blocos);
   } catch (error) {
-    console.error('Erro ao listar blocos:', error);
+    console.error('Erro ao listar blocos:', (error as { code?: string }).code);
     res.status(500).json({ error: 'Erro ao listar blocos' });
   }
 };
@@ -42,7 +43,7 @@ export const buscarBloco = async (req: Request, res: Response) => {
 
     // Buscar apartamentos do bloco
     const [apartamentos] = await pool.execute<RowDataPacket[]>(
-      `SELECT a.*, COUNT(m.id) as total_moradores
+      `SELECT a.*, a.status AS status_cadastrado, ${statusApartamento} AS status, COUNT(m.id) as total_moradores
        FROM apartamentos a
        LEFT JOIN moradores m ON m.apartamento_id = a.id AND m.status = 'ativo'
        WHERE a.bloco_id = ?
@@ -53,7 +54,7 @@ export const buscarBloco = async (req: Request, res: Response) => {
 
     res.json({ ...blocos[0], apartamentos });
   } catch (error) {
-    console.error('Erro ao buscar bloco:', error);
+    console.error('Erro ao buscar bloco:', (error as { code?: string }).code);
     res.status(500).json({ error: 'Erro ao buscar bloco' });
   }
 };
@@ -73,7 +74,7 @@ export const criarBloco = async (req: Request, res: Response) => {
 
     res.status(201).json({ id: result.insertId, message: 'Bloco criado com sucesso' });
   } catch (error: any) {
-    console.error('Erro ao criar bloco:', error);
+    console.error('Erro ao criar bloco:', (error as { code?: string }).code);
     if (error.code === 'ER_DUP_ENTRY') {
       return res.status(400).json({ error: 'Já existe um bloco com este nome' });
     }
@@ -97,7 +98,7 @@ export const atualizarBloco = async (req: Request, res: Response) => {
 
     res.json({ message: 'Bloco atualizado com sucesso' });
   } catch (error: any) {
-    console.error('Erro ao atualizar bloco:', error);
+    console.error('Erro ao atualizar bloco:', (error as { code?: string }).code);
     if (error.code === 'ER_DUP_ENTRY') {
       return res.status(400).json({ error: 'Já existe um bloco com este nome' });
     }
@@ -130,7 +131,10 @@ export const deletarBloco = async (req: Request, res: Response) => {
 
     res.json({ message: 'Bloco deletado com sucesso' });
   } catch (error) {
-    console.error('Erro ao deletar bloco:', error);
+    if ((error as { code?: string }).code === 'ER_ROW_IS_REFERENCED_2') {
+      return res.status(409).json({ error: 'Bloco possui apartamentos vinculados' });
+    }
+    console.error('Erro ao deletar bloco:', (error as { code?: string }).code);
     res.status(500).json({ error: 'Erro ao deletar bloco' });
   }
 };

@@ -6,15 +6,19 @@ import { Usuario } from '../types/express';
 
 export const login = async (req: Request, res: Response) => {
   try {
-    const { email, senha } = req.body;
+    const { email, senha } = req.body ?? {};
 
-    if (!email || !senha) {
+    if (typeof email !== 'string' || !email.trim() || email.length > 254 ||
+        typeof senha !== 'string' || !senha || senha.length > 1024) {
       return res.status(400).json({ error: 'Email e senha são obrigatórios' });
     }
 
     const [users] = await pool.execute<Usuario[]>(
-      'SELECT * FROM usuarios WHERE email = ? AND status = "ativo"',
-      [email]
+      `SELECT u.* FROM usuarios u
+       LEFT JOIN morador_acessos ma ON ma.usuario_id = u.id
+       LEFT JOIN moradores m ON m.id = ma.morador_id AND m.status = 'ativo'
+       WHERE u.email = ? AND u.status = 'ativo' AND (u.papel <> 'morador' OR m.id IS NOT NULL)`,
+      [email.trim().toLowerCase()]
     );
 
     if (users.length === 0) {
@@ -40,7 +44,7 @@ export const login = async (req: Request, res: Response) => {
     const token = jwt.sign(
       { id: user.id, email: user.email, papel: user.papel },
       process.env.JWT_SECRET!,
-      { expiresIn: '8h' }
+      { algorithm: 'HS256', expiresIn: '8h' }
     );
 
     res.json({

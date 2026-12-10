@@ -1,3 +1,4 @@
+import { usuario, validateBody, validateId, validatePagination, editarUsuario, trocarSenha } from '../middleware/validate';
 import express from 'express';
 import {
   listarUsuarios,
@@ -15,13 +16,13 @@ const router = express.Router();
 router.use(authenticateToken);
 
 // Apenas administradores podem gerenciar usuários
-router.get('/', checkRole('administrador'), listarUsuarios);
-router.get('/:id', checkRole('administrador'), buscarUsuario);
-router.post('/', checkRole('administrador'), criarUsuario);
-router.put('/:id', checkRole('administrador'), atualizarUsuario);
-router.delete('/:id', checkRole('administrador'), deletarUsuario);
+router.get('/', checkRole('administrador'), validatePagination, listarUsuarios);
+router.get('/:id', validateId, checkRole('administrador'), buscarUsuario);
+router.post('/', checkRole('administrador'), validateBody(usuario), criarUsuario);
+router.put('/:id', validateId, checkRole('administrador'), validateBody(editarUsuario), atualizarUsuario);
+router.delete('/:id', validateId, checkRole('administrador'), deletarUsuario);
 
 // Qualquer usuário pode alterar sua própria senha
-router.put('/:id/senha', alterarSenha);
+router.put('/:id/senha', validateId, validateBody(trocarSenha), alterarSenha);
 
 export default router;

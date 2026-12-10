@@ -1,3 +1,4 @@
+import { apiError } from '../../services/apiError';
 import React, { useState, useEffect } from 'react';
 import api from '../../services/api';
 import type { Apartamento, Bloco } from '../../types';
@@ -30,7 +31,7 @@ const ApartamentoForm: React.FC<ApartamentoFormProps> = ({
         numero: apartamento.numero,
         bloco_id: apartamento.bloco_id.toString(),
         tipo: apartamento.tipo,
-        status: apartamento.status,
+        status: apartamento.status_cadastrado ?? apartamento.status,
         area_m2: apartamento.area_m2?.toString() || '',
       });
     }
@@ -73,9 +74,9 @@ const ApartamentoForm: React.FC<ApartamentoFormProps> = ({
       }
 
       onSuccess();
-    } catch (error: any) {
+    } catch (error) {
       console.error('Erro ao salvar apartamento:', error);
-      alert(error.response?.data?.error || 'Erro ao salvar apartamento');
+      alert(apiError(error, 'Erro ao salvar apartamento'));
     } finally {
       setLoading(false);
     }

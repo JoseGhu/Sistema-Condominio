@@ -1,3 +1,4 @@
+import { statusApartamento } from '../services/ocupacao';
 import { Request, Response } from 'express';
 import { pool } from '../config/database';
 import { ResultSetHeader, RowDataPacket } from 'mysql2';
@@ -8,7 +9,7 @@ export const listarApartamentos = async (req: Request, res: Response) => {
     const offset = (Number(page) - 1) * Number(limit);
 
     let query = `
-      SELECT a.*, 
+      SELECT a.*, a.status AS status_cadastrado, ${statusApartamento} AS status,
              b.nome as bloco_nome,
              COUNT(m.id) as total_moradores
       FROM apartamentos a
@@ -19,7 +20,7 @@ export const listarApartamentos = async (req: Request, res: Response) => {
     const params: any[] = [];
 
     if (status) {
-      query += ' AND a.status = ?';
+      query += ` AND (${statusApartamento}) = ?`;
       params.push(status);
     }
 
@@ -33,7 +34,7 @@ export const listarApartamentos = async (req: Request, res: Response) => {
       params.push(tipo);
     }
 
-    query += ' GROUP BY a.id ORDER BY b.nome, a.numero LIMIT ? OFFSET ?';
+    query += ' GROUP BY a.id ORDER BY b.nome, a.numero, a.id LIMIT ? OFFSET ?';
     params.push(Number(limit), offset);
 
     const [apartamentos] = await pool.execute<RowDataPacket[]>(query, params);
@@ -42,7 +43,7 @@ export const listarApartamentos = async (req: Request, res: Response) => {
     const countParams: any[] = [];
 
     if (status) {
-      countQuery += ' AND a.status = ?';
+      countQuery += ` AND (${statusApartamento}) = ?`;
       countParams.push(status);
     }
 
@@ -69,7 +70,7 @@ export const listarApartamentos = async (req: Request, res: Response) => {
       }
     });
   } catch (error) {
-    console.error('Erro ao listar apartamentos:', error);
+    console.error('Erro ao listar apartamentos:', (error as { code?: string }).code);
     res.status(500).json({ error: 'Erro ao listar apartamentos' });
   }
 };
@@ -79,7 +80,7 @@ export const buscarApartamento = async (req: Request, res: Response) => {
     const { id } = req.params;
     
     const [apartamentos] = await pool.execute<RowDataPacket[]>(
-      `SELECT a.*, 
+      `SELECT a.*, a.status AS status_cadastrado, ${statusApartamento} AS status,
               b.nome as bloco_nome,
               b.id as bloco_id
        FROM apartamentos a
@@ -94,13 +95,13 @@ export const buscarApartamento = async (req: Request, res: Response) => {
 
     // Buscar moradores do apartamento
     const [moradores] = await pool.execute<RowDataPacket[]>(
-      'SELECT id, nome, cpf, telefone, email FROM moradores WHERE apartamento_id = ? AND status = "ativo"',
+      'SELECT id, nome FROM moradores WHERE apartamento_id = ? AND status = "ativo"',
       [id]
     );
 
     res.json({ ...apartamentos[0], moradores });
   } catch (error) {
-    console.error('Erro ao buscar apartamento:', error);
+    console.error('Erro ao buscar apartamento:', (error as { code?: string }).code);
     res.status(500).json({ error: 'Erro ao buscar apartamento' });
   }
 };
@@ -121,7 +122,8 @@ export const criarApartamento = async (req: Request, res: Response) => {
 
     res.status(201).json({ id: result.insertId, message: 'Apartamento criado com sucesso' });
   } catch (error: any) {
-    console.error('Erro ao criar apartamento:', error);
+    if (error.code === 'ER_NO_REFERENCED_ROW_2') return res.status(409).json({ error: 'Bloco não encontrado' });
+    console.error('Erro ao criar apartamento:', error.code);
     if (error.code === 'ER_DUP_ENTRY') {
       return res.status(400).json({ error: 'Já existe um apartamento com este número neste bloco' });
     }
@@ -147,7 +149,8 @@ export const atualizarApartamento = async (req: Request, res: Response) => {
 
     res.json({ message: 'Apartamento atualizado com sucesso' });
   } catch (error: any) {
-    console.error('Erro ao atualizar apartamento:', error);
+    if (error.code === 'ER_NO_REFERENCED_ROW_2') return res.status(409).json({ error: 'Bloco não encontrado' });
+    console.error('Erro ao atualizar apartamento:', error.code);
     if (error.code === 'ER_DUP_ENTRY') {
       return res.status(400).json({ error: 'Já existe um apartamento com este número neste bloco' });
     }
@@ -166,7 +169,7 @@ export const deletarApartamento = async (req: Request, res: Response) => {
     );
 
     if (moradores[0].total > 0) {
-      return res.status(400).json({ error: 'Não é possível deletar apartamento com moradores ativos' });
+      return res.status(400).json({ error: 'Não é possível deletar apartamento com moradores vinculados' });
     }
 
     const [result] = await pool.execute<ResultSetHeader>(
@@ -180,7 +183,10 @@ export const deletarApartamento = async (req: Request, res: Response) => {
 
     res.json({ message: 'Apartamento deletado com sucesso' });
   } catch (error) {
-    console.error('Erro ao deletar apartamento:', error);
+    if ((error as { code?: string }).code === 'ER_ROW_IS_REFERENCED_2') {
+      return res.status(409).json({ error: 'Apartamento possui moradores vinculados' });
+    }
+    console.error('Erro ao deletar apartamento:', (error as { code?: string }).code);
     res.status(500).json({ error: 'Erro ao deletar apartamento' });
   }
 };

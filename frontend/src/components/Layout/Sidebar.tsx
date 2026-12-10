@@ -1,18 +1,23 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { Home, Users, Building2, LayoutGrid, LogOut, UserCog } from 'lucide-react';
-import { useAuth } from '../../contexts/AuthContext';
+import { Home, Users, Building2, LayoutGrid, LogOut, UserCog, KeyRound, X, Package, CalendarCheck } from 'lucide-react';
+import { useAuth } from '../../contexts/useAuth';
 import './Sidebar.css';
 
 
-const Sidebar: React.FC = () => {
+const Sidebar: React.FC<{ open: boolean; onClose: () => void }> = ({ open, onClose }) => {
   const { user, logout } = useAuth();
 
-  const menuItems = [
+  const menuItems = user?.papel === 'morador' ? [
+    { path: '/portal/encomendas', icon: Package, label: 'Minhas encomendas' },
+    { path: '/portal/visitas', icon: CalendarCheck, label: 'Minhas visitas' },
+  ] : [
     { path: '/dashboard', icon: Home, label: 'Dashboard' },
     { path: '/moradores', icon: Users, label: 'Moradores' },
     { path: '/apartamentos', icon: Building2, label: 'Apartamentos' },
     { path: '/blocos', icon: LayoutGrid, label: 'Blocos' },
+    { path: '/encomendas', icon: Package, label: 'Encomendas' },
+    { path: '/conferir-visita', icon: CalendarCheck, label: 'Conferir visita' },
   ];
   
   // Adicionar item de Usuários apenas para administradores
@@ -24,11 +29,14 @@ const Sidebar: React.FC = () => {
     });
   }
 
+  menuItems.push({ path: '/minha-conta', icon: KeyRound, label: 'Minha conta' });
+
   return (
-    <aside className="sidebar">
+    <aside id="menu-principal" className={`sidebar ${open ? 'open' : ''}`}>
       <div className="sidebar-header">
         <Building2 size={32} className="sidebar-logo" />
         <h2>CondoManager</h2>
+        <button className="btn-menu" onClick={onClose} aria-label="Fechar navegação"><X size={20} /></button>
       </div>
 
       <nav className="sidebar-nav">
@@ -36,6 +44,7 @@ const Sidebar: React.FC = () => {
           <NavLink
             key={item.path}
             to={item.path}
+            onClick={onClose}
             className={({ isActive }) =>
               `sidebar-link ${isActive ? 'active' : ''}`
             }

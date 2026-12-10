@@ -5,6 +5,7 @@
   
   .main-content {
     flex: 1;
+    min-width: 0;
     margin-left: 280px;
     display: flex;
     flex-direction: column;
@@ -12,6 +13,7 @@
   
   .content {
     flex: 1;
+    min-width: 0;
     padding: 2rem 0;
     animation: fadeIn 0.3s ease-out;
   }

@@ -1,4 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import { useAuth } from '../../contexts/useAuth';
+import { apiError } from '../../services/apiError';
+import React, { useCallback, useEffect, useState } from 'react';
 import Layout from '../../components/Layout/Layout';
 import Modal from '../../components/Common/Modal';
 import ApartamentoForm from './ApartamentoForm';
@@ -14,6 +16,9 @@ import api from '../../services/api';
 import type { Apartamento, Bloco, PaginationData } from '../../types';
 
 const ApartamentosList: React.FC = () => {
+  const { user } = useAuth();
+  const canDelete = user?.papel === 'administrador';
+  const canEdit = canDelete || user?.papel === 'sindico';
   const [apartamentos, setApartamentos] = useState<Apartamento[]>([]);
   const [blocos, setBlocos] = useState<Bloco[]>([]);
   const [pagination, setPagination] = useState<PaginationData>({
@@ -33,10 +38,6 @@ const ApartamentosList: React.FC = () => {
     loadBlocos();
   }, []);
 
-  useEffect(() => {
-    loadApartamentos();
-  }, [pagination.page, statusFilter, blocoFilter]);
-
   const loadBlocos = async () => {
     try {
       const response = await api.get('/blocos');
@@ -46,27 +47,41 @@ const ApartamentosList: React.FC = () => {
     }
   };
 
-  const loadApartamentos = async () => {
+  const { page, limit } = pagination;
+  const loadApartamentos = useCallback(async (signal?: AbortSignal) => {
     try {
       setLoading(true);
       const response = await api.get('/apartamentos', {
+        signal,
         params: {
-          page: pagination.page,
-          limit: pagination.limit,
+          page,
+          limit,
           status: statusFilter || undefined,
           bloco_id: blocoFilter || undefined,
         },
       });
 
+      if (signal?.aborted) return;
+      if (page > Math.max(1, response.data.pagination.totalPages)) {
+        setPagination(previous => ({ ...previous, page: Math.max(1, response.data.pagination.totalPages) }));
+        return;
+      }
       setApartamentos(response.data.apartamentos);
       setPagination(response.data.pagination);
     } catch (error) {
+      if (signal?.aborted) return;
       console.error('Erro ao carregar apartamentos:', error);
       alert('Erro ao carregar apartamentos');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  };
+  }, [page, limit, statusFilter, blocoFilter]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadApartamentos(controller.signal);
+    return () => controller.abort();
+  }, [loadApartamentos]);
 
   const handleDelete = async (id: number) => {
     if (!window.confirm('Tem certeza que deseja excluir este apartamento?')) {
@@ -77,9 +92,9 @@ const ApartamentosList: React.FC = () => {
       await api.delete(`/apartamentos/${id}`);
       alert('Apartamento excluído com sucesso!');
       loadApartamentos();
-    } catch (error: any) {
+    } catch (error) {
       console.error('Erro ao excluir apartamento:', error);
-      alert(error.response?.data?.error || 'Erro ao excluir apartamento');
+      alert(apiError(error, 'Erro ao excluir apartamento'));
     }
   };
 
@@ -99,7 +114,7 @@ const ApartamentosList: React.FC = () => {
   };
 
   const getTipoLabel = (tipo: string) => {
-    const tipos: any = {
+    const tipos: Record<string, string> = {
       '1_quarto': '1 Quarto',
       '2_quartos': '2 Quartos',
       '3_quartos': '3 Quartos',
@@ -114,7 +129,7 @@ const ApartamentosList: React.FC = () => {
       title="Apartamentos"
       subtitle="Gerenciar apartamentos do condomínio"
     >
-      <div className="page-header">
+      {canEdit && (<div className="page-header">
         <button
           className="btn btn-primary"
           onClick={() => setIsModalOpen(true)}
@@ -122,7 +137,7 @@ const ApartamentosList: React.FC = () => {
           <Plus size={20} />
           Novo Apartamento
         </button>
-      </div>
+      </div>)}
 
       <div className="card">
         <div className="filters-bar">
@@ -182,7 +197,7 @@ const ApartamentosList: React.FC = () => {
                     <th>Área (m²)</th>
                     <th>Moradores</th>
                     <th>Status</th>
-                    <th>Ações</th>
+                    {canEdit && <th>Ações</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -208,24 +223,24 @@ const ApartamentosList: React.FC = () => {
                             : apartamento.status}
                         </span>
                       </td>
-                      <td>
+                      {canEdit && <td>
                         <div className="action-buttons">
-                          <button
+                          {canEdit && <button
                             className="btn-icon-sm btn-edit"
                             onClick={() => handleEdit(apartamento)}
                             title="Editar"
                           >
                             <Edit size={16} />
-                          </button>
-                          <button
+                          </button>}
+                          {canDelete && <button
                             className="btn-icon-sm btn-delete"
                             onClick={() => handleDelete(apartamento.id)}
                             title="Excluir"
                           >
                             <Trash2 size={16} />
-                          </button>
+                          </button>}
                         </div>
-                      </td>
+                      </td>}
                     </tr>
                   ))}
                 </tbody>

@@ -25,7 +25,7 @@ export const listarUsuarios = async (req: Request, res: Response) => {
       params.push(papel);
     }
 
-    query += ' ORDER BY nome LIMIT ? OFFSET ?';
+    query += ' ORDER BY nome, id LIMIT ? OFFSET ?';
     params.push(Number(limit), offset);
 
     const [usuarios] = await pool.execute<RowDataPacket[]>(query, params);
@@ -77,7 +77,7 @@ export const buscarUsuario = async (req: Request, res: Response) => {
 
     res.json(usuarios[0]);
   } catch (error) {
-    console.error('Erro ao buscar usuário:', error);
+    console.error('Erro ao buscar usuário:', (error as { code?: string }).code);
     res.status(500).json({ error: 'Erro ao buscar usuário' });
   }
 };
@@ -86,34 +86,7 @@ export const criarUsuario = async (req: Request, res: Response) => {
   try {
     const { nome, email, senha, papel, status } = req.body;
 
-    // Validações
-    if (!nome || !email || !senha || !papel) {
-      return res.status(400).json({ 
-        error: 'Nome, email, senha e papel são obrigatórios' 
-      });
-    }
-
-    // Validar formato de email
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) {
-      return res.status(400).json({ error: 'Email inválido' });
-    }
-
-    // Validar papel
-    const papeisValidos = ['administrador', 'porteiro', 'sindico'];
-    if (!papeisValidos.includes(papel)) {
-      return res.status(400).json({ error: 'Papel inválido' });
-    }
-
-    // Validar força da senha
-    if (senha.length < 6) {
-      return res.status(400).json({ 
-        error: 'A senha deve ter no mínimo 6 caracteres' 
-      });
-    }
-
-    // Criptografar senha
-    const senhaHash = await bcrypt.hash(senha, 10);
+    const senhaHash = await bcrypt.hash(senha, 12);
 
     // Inserir no banco
     const [result] = await pool.execute<ResultSetHeader>(
@@ -127,7 +100,7 @@ export const criarUsuario = async (req: Request, res: Response) => {
       message: 'Usuário criado com sucesso' 
     });
   } catch (error: any) {
-    console.error('Erro ao criar usuário:', error);
+    console.error('Erro ao criar usuário:', (error as { code?: string }).code);
     if (error.code === 'ER_DUP_ENTRY') {
       return res.status(400).json({ error: 'Este email já está cadastrado' });
     }
@@ -140,30 +113,10 @@ export const atualizarUsuario = async (req: Request, res: Response) => {
     const { id } = req.params;
     const { nome, email, senha, papel, status } = req.body;
 
-    // Validar papel
-    const papeisValidos = ['administrador', 'porteiro', 'sindico'];
-    if (papel && !papeisValidos.includes(papel)) {
-      return res.status(400).json({ error: 'Papel inválido' });
+    if (req.user?.id === Number(id) && (papel !== 'administrador' || status !== 'ativo')) {
+      return res.status(400).json({ error: 'Seu próprio perfil deve permanecer como administrador ativo' });
     }
-
-    // Validar email
-    if (email) {
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(email)) {
-        return res.status(400).json({ error: 'Email inválido' });
-      }
-    }
-
-    // Se enviou senha, criptografar
-    let senhaHash;
-    if (senha) {
-      if (senha.length < 6) {
-        return res.status(400).json({ 
-          error: 'A senha deve ter no mínimo 6 caracteres' 
-        });
-      }
-      senhaHash = await bcrypt.hash(senha, 10);
-    }
+    const senhaHash = senha ? await bcrypt.hash(senha, 12) : undefined;
 
     // Construir query dinamicamente
     let query = 'UPDATE usuarios SET nome = ?, email = ?, papel = ?, status = ?';
@@ -174,8 +127,8 @@ export const atualizarUsuario = async (req: Request, res: Response) => {
       params.push(senhaHash);
     }
 
-    query += ' WHERE id = ?';
-    params.push(id);
+    query += " WHERE id = ? AND (papel = 'morador') = (? = 'morador')";
+    params.push(id, papel);
 
     const [result] = await pool.execute<ResultSetHeader>(query, params);
 
@@ -185,7 +138,7 @@ export const atualizarUsuario = async (req: Request, res: Response) => {
 
     res.json({ message: 'Usuário atualizado com sucesso' });
   } catch (error: any) {
-    console.error('Erro ao atualizar usuário:', error);
+    console.error('Erro ao atualizar usuário:', (error as { code?: string }).code);
     if (error.code === 'ER_DUP_ENTRY') {
       return res.status(400).json({ error: 'Este email já está cadastrado' });
     }
@@ -215,7 +168,7 @@ export const deletarUsuario = async (req: Request, res: Response) => {
 
     res.json({ message: 'Usuário deletado com sucesso' });
   } catch (error) {
-    console.error('Erro ao deletar usuário:', error);
+    console.error('Erro ao deletar usuário:', (error as { code?: string }).code);
     res.status(500).json({ error: 'Erro ao deletar usuário' });
   }
 };
@@ -225,16 +178,8 @@ export const alterarSenha = async (req: Request, res: Response) => {
     const { id } = req.params;
     const { senhaAtual, novaSenha } = req.body;
 
-    if (!senhaAtual || !novaSenha) {
-      return res.status(400).json({ 
-        error: 'Senha atual e nova senha são obrigatórias' 
-      });
-    }
-
-    if (novaSenha.length < 6) {
-      return res.status(400).json({ 
-        error: 'A nova senha deve ter no mínimo 6 caracteres' 
-      });
+    if (req.user?.id !== Number(id)) {
+      return res.status(403).json({ error: 'Você só pode alterar sua própria senha' });
     }
 
     // Buscar usuário
@@ -252,17 +197,20 @@ export const alterarSenha = async (req: Request, res: Response) => {
     // Verificar senha atual
     const senhaValida = await bcrypt.compare(senhaAtual, usuario.senha);
     if (!senhaValida) {
-      return res.status(401).json({ error: 'Senha atual incorreta' });
+      return res.status(400).json({ error: 'Senha atual incorreta' });
     }
 
     // Criptografar nova senha
-    const novaSenhaHash = await bcrypt.hash(novaSenha, 10);
+    const novaSenhaHash = await bcrypt.hash(novaSenha, 12);
 
     // Atualizar
-    await pool.execute(
-      'UPDATE usuarios SET senha = ? WHERE id = ?',
-      [novaSenhaHash, id]
+    const [result] = await pool.execute<ResultSetHeader>(
+      'UPDATE usuarios SET senha = ? WHERE id = ? AND senha = ?',
+      [novaSenhaHash, id, usuario.senha]
     );
+    if (!result.affectedRows) {
+      return res.status(409).json({ error: 'A senha mudou. Informe a senha atual e tente novamente.' });
+    }
 
     res.json({ message: 'Senha alterada com sucesso' });
   } catch (error) {

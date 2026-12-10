@@ -5,10 +5,14 @@ import {
   Route,
   Navigate,
 } from 'react-router-dom';
-import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { AuthProvider } from './contexts/AuthContext';
+import { useAuth } from './contexts/useAuth';
 
 // Páginas
 import Login from './pages/Login';
+import MinhaConta from './pages/MinhaConta';
+import Encomendas from './pages/Portaria/Encomendas';
+import { ConferirVisita, MinhasVisitas } from './pages/Portaria/Visitas';
 import Dashboard from './pages/Dashboard';
 import MoradoresList from './pages/Moradores/MoradoresList';
 import ApartamentosList from './pages/Apartamentos/ApartamentosList';
@@ -16,8 +20,11 @@ import BlocosList from './pages/Blocos/BlocosList';
 import UsuariosList from './pages/Usuarios/UsuariosList'; // ADICIONAR ESTA LINHA
 
 // Componente de rota protegida
-const PrivateRoute: React.FC<{ children: React.ReactNode }> = ({
+const PrivateRoute: React.FC<{ children: React.ReactNode; adminOnly?: boolean; portal?: boolean; conta?: boolean }> = ({
   children,
+  adminOnly,
+  portal,
+  conta,
 }) => {
   const { user, loading } = useAuth();
 
@@ -35,6 +42,10 @@ const PrivateRoute: React.FC<{ children: React.ReactNode }> = ({
       </div>
     );
   }
+
+  if (user?.papel === 'morador' && !portal && !conta) return <Navigate to="/portal/encomendas" replace />;
+  if (user && user.papel !== 'morador' && portal) return <Navigate to="/dashboard" replace />;
+  if (adminOnly && user && user.papel !== 'administrador') return <Navigate to="/dashboard" replace />;
 
   return user ? <>{children}</> : <Navigate to="/login" />;
 };
@@ -79,11 +90,16 @@ const AppRoutes: React.FC = () => {
       <Route
         path="/usuarios"
         element={
-          <PrivateRoute>
+          <PrivateRoute adminOnly>
             <UsuariosList />
           </PrivateRoute>
         }
       />
+      <Route path="/encomendas" element={<PrivateRoute><Encomendas /></PrivateRoute>} />
+      <Route path="/conferir-visita" element={<PrivateRoute><ConferirVisita /></PrivateRoute>} />
+      <Route path="/portal/encomendas" element={<PrivateRoute portal><Encomendas pessoal /></PrivateRoute>} />
+      <Route path="/portal/visitas" element={<PrivateRoute portal><MinhasVisitas /></PrivateRoute>} />
+      <Route path="/minha-conta" element={<PrivateRoute conta><MinhaConta /></PrivateRoute>} />
       <Route path="/" element={<Navigate to="/dashboard" />} />
       <Route path="*" element={<Navigate to="/dashboard" />} />
     </Routes>

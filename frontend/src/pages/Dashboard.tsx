@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import Layout from '../components/Layout/Layout';
-import { Users, Building2, LayoutGrid, CheckCircle } from 'lucide-react';
+import { Users, Building2, LayoutGrid, CheckCircle, Wrench } from 'lucide-react';
 import api from '../services/api';
 import './Dashboard.css';
 
@@ -11,61 +11,39 @@ interface Stats {
   apartamentosOcupados: number;
   apartamentosLivres: number;
   totalBlocos: number;
+  apartamentosEmReforma: number;
 }
 
 const Dashboard: React.FC = () => {
-  const [stats, setStats] = useState<Stats>({
-    totalMoradores: 0,
-    moradoresAtivos: 0,
-    totalApartamentos: 0,
-    apartamentosOcupados: 0,
-    apartamentosLivres: 0,
-    totalBlocos: 0,
-  });
-  const [loading, setLoading] = useState(true);
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [erro, setErro] = useState(false);
+  const [tentativa, setTentativa] = useState(0);
 
   useEffect(() => {
-    loadStats();
-  }, []);
-
-  const loadStats = async () => {
-    try {
-      const [moradoresRes, apartamentosRes, blocosRes] = await Promise.all([
-        api.get('/moradores', { params: { limit: 1 } }),
-        api.get('/apartamentos', { params: { limit: 1 } }),
-        api.get('/blocos'),
-      ]);
-
-      const moradoresTotal = moradoresRes.data.pagination.total;
-      const apartamentosData = apartamentosRes.data;
-      const blocosData = blocosRes.data;
-
-      // Buscar moradores ativos
-      const moradoresAtivosRes = await api.get('/moradores', {
-        params: { limit: 1, status: 'ativo' },
+    const controller = new AbortController();
+    api.get<Stats>('/dashboard', { signal: controller.signal })
+      .then(response => setStats(response.data))
+      .catch(() => {
+        if (!controller.signal.aborted) setErro(true);
       });
+    return () => controller.abort();
+  }, [tentativa]);
 
-      // Buscar apartamentos ocupados
-      const apartamentosOcupadosRes = await api.get('/apartamentos', {
-        params: { limit: 1, status: 'ocupado' },
-      });
-
-      setStats({
-        totalMoradores: moradoresTotal,
-        moradoresAtivos: moradoresAtivosRes.data.pagination.total,
-        totalApartamentos: apartamentosData.pagination.total,
-        apartamentosOcupados: apartamentosOcupadosRes.data.pagination.total,
-        apartamentosLivres:
-          apartamentosData.pagination.total -
-          apartamentosOcupadosRes.data.pagination.total,
-        totalBlocos: blocosData.length,
-      });
-    } catch (error) {
-      console.error('Erro ao carregar estatísticas:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
+  if (!stats) {
+    return (
+      <Layout title="Dashboard" subtitle="Visão geral do condomínio">
+        {erro ? (
+          <div role="alert">
+            <p>Não foi possível carregar os indicadores.</p>
+            <button className="btn btn-primary" onClick={() => {
+              setErro(false);
+              setTentativa(atual => atual + 1);
+            }}>Tentar novamente</button>
+          </div>
+        ) : <div className="loading" role="status">Carregando...</div>}
+      </Layout>
+    );
+  }
 
   const statCards = [
     {
@@ -90,6 +68,13 @@ const Dashboard: React.FC = () => {
       color: 'info',
     },
     {
+      title: 'Apartamentos em Reforma',
+      value: stats.apartamentosEmReforma,
+      subtitle: 'Em manutenção',
+      icon: Wrench,
+      color: 'warning',
+    },
+    {
       title: 'Blocos',
       value: stats.totalBlocos,
       subtitle: 'Total no condomínio',
@@ -97,14 +82,6 @@ const Dashboard: React.FC = () => {
       color: 'warning',
     },
   ];
-
-  if (loading) {
-    return (
-      <Layout title="Dashboard" subtitle="Visão geral do condomínio">
-        <div className="loading">Carregando...</div>
-      </Layout>
-    );
-  }
 
   return (
     <Layout title="Dashboard" subtitle="Visão geral do condomínio">
@@ -123,33 +100,6 @@ const Dashboard: React.FC = () => {
         ))}
       </div>
 
-      <div className="dashboard-row">
-        <div className="card">
-          <h3 className="card-title">Bem-vindo ao CondoManager</h3>
-          <p className="card-description">
-            Sistema completo para gestão do seu condomínio. Gerencie moradores,
-            apartamentos e blocos de forma fácil e organizada.
-          </p>
-          <div className="features-list">
-            <div className="feature-item">
-              <CheckCircle size={20} className="feature-icon" />
-              <span>Cadastro completo de moradores</span>
-            </div>
-            <div className="feature-item">
-              <CheckCircle size={20} className="feature-icon" />
-              <span>Controle de apartamentos e ocupação</span>
-            </div>
-            <div className="feature-item">
-              <CheckCircle size={20} className="feature-icon" />
-              <span>Gestão de blocos e unidades</span>
-            </div>
-            <div className="feature-item">
-              <CheckCircle size={20} className="feature-icon" />
-              <span>Relatórios e estatísticas</span>
-            </div>
-          </div>
-        </div>
-      </div>
     </Layout>
   );
 };

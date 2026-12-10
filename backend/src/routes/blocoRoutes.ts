@@ -1,3 +1,4 @@
+import { bloco, validateBody, validateId } from '../middleware/validate';
 import express from 'express';
 import {
   listarBlocos,
@@ -6,16 +7,16 @@ import {
   atualizarBloco,
   deletarBloco
 } from '../controllers/blocoController';
-import { authenticateToken, checkRole } from '../middleware/authMiddleware';
+import { operacao, authenticateToken, checkRole } from '../middleware/authMiddleware';
 
 const router = express.Router();
 
-router.use(authenticateToken);
+router.use(authenticateToken, operacao);
 
 router.get('/', listarBlocos);
-router.get('/:id', buscarBloco);
-router.post('/', checkRole('administrador', 'sindico'), criarBloco);
-router.put('/:id', checkRole('administrador', 'sindico'), atualizarBloco);
-router.delete('/:id', checkRole('administrador'), deletarBloco);
+router.get('/:id', validateId, buscarBloco);
+router.post('/', checkRole('administrador', 'sindico'), validateBody(bloco), criarBloco);
+router.put('/:id', validateId, checkRole('administrador', 'sindico'), validateBody(bloco), atualizarBloco);
+router.delete('/:id', validateId, checkRole('administrador'), deletarBloco);
 
 export default router;
